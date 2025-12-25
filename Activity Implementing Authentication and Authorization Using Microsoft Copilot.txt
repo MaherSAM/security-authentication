@@ -1,0 +1,179 @@
+Here is the secure code and testing framework for **Activity 2**. These snippets implement secure password hashing (Authentication) and role-based access control (Authorization).
+
+I have used **C#** and the standard **BCrypt** algorithm, which is an industry standard for password hashing because it incorporates "salting" automatically to defend against rainbow table attacks.
+
+### Step 2 & 3: Authentication and Authorization Logic
+
+This code introduces a `User` model and an `AuthService`.
+*   **Authentication:** Uses `BCrypt.Net` to hash passwords upon registration and verify them during login.
+*   **Authorization:** Includes a method to check if a user has the specific role required to access a resource.
+
+```csharp
+using System;
+using System.Collections.Generic;
+using System.Linq;
+// Note: In a real project, you would install the NuGet package: BCrypt.Net-Next
+using BCrypt.Net; 
+
+public class User
+{
+    public string Username { get; set; }
+    public string PasswordHash { get; set; } // Never store plain text passwords!
+    public string Role { get; set; } // e.g., "Admin", "User"
+}
+
+public class AuthService
+{
+    // Simulating a database for this activity
+    private static List<User> _mockDatabase = new List<User>();
+
+    /// <summary>
+    /// Registers a user by hashing their password securely.
+    /// </summary>
+    public void RegisterUser(string username, string password, string role)
+    {
+        // 1. Generate a secure hash (BCrypt handles salting automatically)
+        string passwordHash = BCrypt.Net.BCrypt.HashPassword(password);
+
+        // 2. Store the user (In a real app, this inserts into SQL)
+        var newUser = new User 
+        { 
+            Username = username, 
+            PasswordHash = passwordHash, 
+            Role = role 
+        };
+
+        _mockDatabase.Add(newUser);
+    }
+
+    /// <summary>
+    /// Authenticates a user by verifying the password against the stored hash.
+    /// </summary>
+    public User Login(string username, string password)
+    {
+        // 1. Retrieve user
+        var user = _mockDatabase.FirstOrDefault(u => u.Username == username);
+        if (user == null)
+        {
+            return null; // User not found
+        }
+
+        // 2. Verify Password
+        // We do NOT decrypt the hash. We hash the input and compare results.
+        bool isVerified = BCrypt.Net.BCrypt.Verify(password, user.PasswordHash);
+
+        return isVerified ? user : null;
+    }
+
+    /// <summary>
+    /// Checks if a user has the required role to access a resource.
+    /// </summary>
+    public bool IsAuthorized(User user, string requiredRole)
+    {
+        if (user == null) return false;
+        
+        // Simple string comparison (Case-insensitive for robustness)
+        return string.Equals(user.Role, requiredRole, StringComparison.OrdinalIgnoreCase);
+    }
+}
+```
+
+***
+
+### Step 4: Test the Authentication and Authorization System
+
+Here are the **NUnit** tests. These tests verify that:
+1.  Valid credentials allow login.
+2.  Invalid passwords are rejected.
+3.  Admins can access protected features.
+4.  Standard Users are blocked from Admin features.
+
+```csharp
+// Tests/TestAuthAndAuthz.cs
+using NUnit.Framework;
+
+[TestFixture]
+public class TestAuthAndAuthz
+{
+    private AuthService _authService;
+
+    [SetUp]
+    public void Setup()
+    {
+        _authService = new AuthService();
+        
+        // Seed the mock database for testing
+        // Creating an Admin and a Standard User
+        _authService.RegisterUser("admin_user", "SecurePass123!", "Admin");
+        _authService.RegisterUser("standard_user", "MyPassword123", "User");
+    }
+
+    // --- Authentication Tests ---
+
+    [Test]
+    public void TestLogin_ValidCredentials_ReturnsUser()
+    {
+        // ACT
+        var user = _authService.Login("admin_user", "SecurePass123!");
+
+        // ASSERT
+        Assert.IsNotNull(user, "Login should succeed with correct credentials.");
+        Assert.AreEqual("admin_user", user.Username);
+    }
+
+    [Test]
+    public void TestLogin_InvalidPassword_ReturnsNull()
+    {
+        // ACT
+        var user = _authService.Login("admin_user", "WrongPassword");
+
+        // ASSERT
+        Assert.IsNull(user, "Login should fail with incorrect password.");
+    }
+
+    [Test]
+    public void TestLogin_NonExistentUser_ReturnsNull()
+    {
+        // ACT
+        var user = _authService.Login("ghost_user", "anyPassword");
+
+        // ASSERT
+        Assert.IsNull(user, "Login should fail for users that do not exist.");
+    }
+
+    // --- Authorization Tests (RBAC) ---
+
+    [Test]
+    public void TestAuthorization_AdminAccessingAdminPanel_Allowed()
+    {
+        // ARRANGE
+        var adminUser = _authService.Login("admin_user", "SecurePass123!");
+
+        // ACT
+        bool isAuthorized = _authService.IsAuthorized(adminUser, "Admin");
+
+        // ASSERT
+        Assert.IsTrue(isAuthorized, "Admin user should be authorized for Admin role.");
+    }
+
+    [Test]
+    public void TestAuthorization_UserAccessingAdminPanel_Denied()
+    {
+        // ARRANGE
+        var standardUser = _authService.Login("standard_user", "MyPassword123");
+
+        // ACT
+        // Standard user tries to access a feature requiring "Admin" role
+        bool isAuthorized = _authService.IsAuthorized(standardUser, "Admin");
+
+        // ASSERT
+        Assert.IsFalse(isAuthorized, "Standard user should NOT be authorized for Admin role.");
+    }
+}
+```
+
+### Summary of Secured Items
+1.  **Secure Hashing:** Used `BCrypt.HashPassword` instead of storing plain text.
+2.  **Verification:** Used `BCrypt.Verify` to prevent timing attacks and ensure hash matching.
+3.  **Role Enforcement:** Created a specific check (`IsAuthorized`) ensuring users cannot elevate their own privileges (Vertical Privilege Escalation).
+4.  **Testing:** Confirmed that bad passwords fail and unauthorized users are blocked.

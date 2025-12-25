@@ -1,0 +1,179 @@
+Here is the secure code and testing framework generated based on your instructions. You can use these snippets to complete **Step 2 through Step 4** of your activity.
+
+I have written the backend logic in **C#** to match the NUnit testing framework provided in your introduction.
+
+### Step 2: Secure Code for Input Validation
+
+This code implements a `SecurityService` class. It handles input validation (ensuring emails look like emails) and sanitization (encoding HTML characters) to prevent Cross-Site Scripting (XSS).
+
+```csharp
+using System;
+using System.Text.RegularExpressions;
+using System.Net; // For WebUtility.HtmlEncode
+
+public class SecurityService
+{
+    // Regex for basic email validation
+    private static readonly Regex EmailRegex = new Regex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$");
+
+    /// <summary>
+    /// Validates and sanitizes user input to prevent XSS and ensure data integrity.
+    /// </summary>
+    public string ValidateAndSanitizeInput(string input, string inputType)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            throw new ArgumentException($"{inputType} cannot be empty.");
+        }
+
+        // 1. Validation: Ensure specific formats (e.g., Email)
+        if (inputType == "Email" && !EmailRegex.IsMatch(input))
+        {
+            throw new FormatException("Invalid email format.");
+        }
+
+        // 2. Sanitization: HTML Encode the input to prevent XSS.
+        // This converts <script> into &lt;script&gt;, rendering it harmless in a browser.
+        string sanitizedInput = WebUtility.HtmlEncode(input);
+
+        return sanitizedInput;
+    }
+}
+```
+
+***
+
+### Step 3: Parameterized Queries to Prevent SQL Injection
+
+This code demonstrates how to interact with the database securely. Instead of concatenating strings (which causes SQL Injection), we use `SqlParameter`.
+
+```csharp
+using System.Data.SqlClient;
+
+public class UserRepository
+{
+    private string _connectionString;
+
+    public UserRepository(string connectionString)
+    {
+        _connectionString = connectionString;
+    }
+
+    /// <summary>
+    /// Adds a new user using parameterized queries to prevent SQL Injection.
+    /// </summary>
+    public void AddUser(string username, string email)
+    {
+        string query = "INSERT INTO Users (Username, Email) VALUES (@Username, @Email)";
+
+        using (SqlConnection conn = new SqlConnection(_connectionString))
+        {
+            using (SqlCommand cmd = new SqlCommand(query, conn))
+            {
+                // Securely bind parameters. 
+                // The database treats these as literal values, not executable code.
+                cmd.Parameters.AddWithValue("@Username", username);
+                cmd.Parameters.AddWithValue("@Email", email);
+
+                conn.Open();
+                cmd.ExecuteNonQuery();
+            }
+        }
+    }
+    
+    /// <summary>
+    /// Retrieves a user securely.
+    /// </summary>
+    public bool UserExists(string username)
+    {
+        string query = "SELECT COUNT(1) FROM Users WHERE Username = @Username";
+
+        using (SqlConnection conn = new SqlConnection(_connectionString))
+        {
+            using (SqlCommand cmd = new SqlCommand(query, conn))
+            {
+                cmd.Parameters.AddWithValue("@Username", username);
+                
+                conn.Open();
+                int count = (int)cmd.ExecuteScalar();
+                return count > 0;
+            }
+        }
+    }
+}
+```
+
+***
+
+### Step 4: Test the Code for Vulnerabilities
+
+Here is the expanded NUnit test file. It tests that XSS attempts are neutralized (encoded) and ensures that valid inputs pass while invalid formats are rejected.
+
+*Note: Since we cannot run a real SQL database in this unit test environment easily, the SQL Injection test focuses on ensuring the `SecurityService` handles input correctly, while the `UserRepository` code above visually confirms the use of Parameters.*
+
+```csharp
+// Tests/TestInputValidation.cs
+using NUnit.Framework;
+using System;
+
+[TestFixture]
+public class TestInputValidation
+{
+    private SecurityService _securityService;
+
+    [SetUp]
+    public void Setup()
+    {
+        _securityService = new SecurityService();
+    }
+
+    [Test]
+    public void TestForXSS_MaliciousScript_IsEncoded()
+    {
+        // ARRANGE: Simulate an XSS attack input
+        string maliciousInput = "<script>alert('You have been hacked!')</script>";
+
+        // ACT: Run it through our sanitizer
+        string result = _securityService.ValidateAndSanitizeInput(maliciousInput, "Username");
+
+        // ASSERT: The result should be HTML encoded, not raw HTML tags
+        string expectedSafeOutput = "&lt;script&gt;alert(&#39;You have been hacked!&#39;)&lt;/script&gt;";
+        
+        Assert.AreEqual(expectedSafeOutput, result, "The input was not properly encoded to prevent XSS.");
+    }
+
+    [Test]
+    public void TestForSQLInjection_InputValidation()
+    {
+        // Note: While Parameterized Queries (Step 3) are the primary defense against SQLi,
+        // we can also test that our validator handles strange characters without crashing.
+        
+        string sqlInjectionAttempt = "' OR '1'='1";
+        
+        // ACT
+        string result = _securityService.ValidateAndSanitizeInput(sqlInjectionAttempt, "Username");
+        
+        // ASSERT: Ensure the system processed it as a string, encoded the single quote
+        Assert.IsTrue(result.Contains("&#39;"), "Single quotes should be encoded to prevent breaking HTML attributes.");
+    }
+
+    [Test]
+    public void TestEmailValidation_InvalidFormat_ThrowsException()
+    {
+        // ARRANGE
+        string invalidEmail = "not-an-email";
+
+        // ACT & ASSERT
+        var ex = Assert.Throws<FormatException>(() => 
+            _securityService.ValidateAndSanitizeInput(invalidEmail, "Email"));
+            
+        Assert.AreEqual("Invalid email format.", ex.Message);
+    }
+}
+```
+
+### Summary of Secured Items
+1.  **XSS Protection:** Implemented in `SecurityService` using `WebUtility.HtmlEncode`.
+2.  **SQL Injection Protection:** Implemented in `UserRepository` using `SqlParameter` (Parameterized Queries).
+3.  **Data Integrity:** Implemented via Regex validation for email formats.
+4.  **Verification:** Validated via NUnit tests ensuring malicious scripts are encoded and invalid data is rejected.
